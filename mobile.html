@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>مخزني</title>
+<style>
+:root{--bg:#eef1f4;--card:#fff;--text:#18222d;--line:#d5dce3;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#10171d;--card:#19232c;--text:#e6edf3;--line:#2c3a46;color-scheme:dark}}
+body{margin:0 auto;max-width:520px;padding:16px;background:var(--bg);color:var(--text);font:16px Tahoma,sans-serif}
+input,button{font:inherit;width:100%;box-sizing:border-box;padding:12px;margin:5px 0;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--text)}
+article{background:var(--card);border-radius:10px;padding:12px;margin:8px 0}[hidden]{display:none}
+</style></head><body>
+<h2>مخزني</h2><p id="msg"></p>
+<div id="login"><input id="email" type="email" placeholder="الإيميل"><input id="pass" type="password" placeholder="كلمة السر"><button id="go">دخول</button></div>
+<div id="app" hidden>
+  <article id="sum"></article><input id="q" placeholder="ابحث عن منتج"><div id="list"></div><button id="more">اظهر 10 كمان</button><button id="out">خروج</button>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+const db = supabase.createClient("https://gglaioofaqwrndgfpoej.supabase.co", "sb_publishable_2OuLRe3dLieclbTTZXxUIg_6HHxc3Ot");
+const $ = (id) => document.getElementById(id);
+let products = [], limit = 10;
+async function get(collection) {
+  const { data, error } = await db.from("app_records").select("data").eq("collection", collection).eq("deleted", false).order("version", { ascending: false }).limit(1000);
+  if (error) throw error;
+  return data.map((r) => r.data);
+}
+function render() {
+  const found = products.filter((p) => `${p.name} ${p.barcode || ""}`.includes($("q").value.trim()));
+  $("list").replaceChildren(...found.slice(0, limit).map((p) => {
+    const a = document.createElement("article");
+    a.textContent = `${p.name} | السعر ${p.sellPrice} ج | المتاح ${p.qty}${p.qty <= p.minQty ? " (قرب يخلص)" : ""}`;
+    return a;
+  }));
+  $("more").hidden = found.length <= limit;
+}
+async function start() {
+  const { data: { session } } = await db.auth.getSession();
+  $("login").hidden = !!session;
+  if (!session) return;
+  const { data: ok } = await db.rpc("has_access");
+  $("app").hidden = false;
+  if (!ok) { $("msg").textContent = "الاشتراك مش مفعّل"; return; }
+  const [p, sales] = await Promise.all([get("products"), get("sales")]);
+  products = p;
+  const today = new Date().toDateString();
+  const mine = sales.filter((s) => new Date(s.date || s.createdAt).toDateString() === today);
+  $("sum").textContent = `مبيعات النهارده: ${mine.reduce((t, s) => t + Number(s.total || 0), 0).toFixed(2)} ج (${mine.length} فاتورة) | منتجات قربت تخلص: ${p.filter((x) => x.qty <= x.minQty).length}`;
+  render();
+}
+const fail = (e) => $("msg").textContent = e.message;
+$("go").onclick = async () => {
+  $("msg").textContent = "";
+  const { error } = await db.auth.signInWithPassword({ email: $("email").value.trim(), password: $("pass").value });
+  error ? fail(error) : start().catch(fail);
+};
+$("q").oninput = () => { limit = 10; render(); };
+$("more").onclick = () => { limit += 10; render(); };
+$("out").onclick = async () => { await db.auth.signOut({ scope: "local" }); location.reload(); };
+start().catch(fail);
+</script></body></html>
